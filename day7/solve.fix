@@ -1,0 +1,169 @@
+module Main where
+
+import Data.List.Split (splitOn)
+import Data.List (findIndex, foldl')
+
+-- Column being processed, next pivot row, current matrix.
+lat Progress where
+  type = ElimState
+  leq = (<=)
+  join = max
+  meet = min
+
+rel Elimination: Progress
+rel Row: Int
+rel Column: Int, String
+rel SolvedColumn: Int, (Rational, Rational)
+-- Column, row, pivotRow (-1 if not found)
+rel Solved: String, (Rational, Rational)
+
+query getSolve: Solved + -
+
+rule advanceElimination:
+  Elimination state
+  ------------------------------------
+  |- Elimination (advance state)
+
+rule extractSolve:
+  Elimination state,
+  Row r,
+  if ((finished state) && (isSolved (getMatrix state) r))
+  ------------------------------------------------------
+  |- SolvedColumn (firstNonZeroCol (getMatrix state) r) (getSolution (getMatrix state) r)
+
+rule attachName:
+  SolvedColumn c coordinates,
+  Column c name
+  ------------------------------------
+  |- Solved name coordinates
+
+```hs
+type Matrix = [[Rational]]
+type ElimState = (Int, Int, Matrix)
+type Columns = HashMap.HashMap String Int
+
+parseLeadingPlus :: String -> Integer
+parseLeadingPlus ('+' : xs) = read xs
+parseLeadingPlus xs = read xs
+
+parsePair :: String -> (Rational, Rational)
+parsePair s = case splitOn "," s of
+    [i1, i2] -> (fromInteger (parseLeadingPlus i1), fromInteger (parseLeadingPlus i2))
+    _ -> error "Parse offset error"
+
+parseLine :: String -> Columns -> Int -> ([Rational], Columns, Int)
+parseLine s columns next = case splitOn " " s of
+    [name, "is", "at", loc] -> build [(name, 1)] (parsePair loc)
+    [name1, "is", offset, "from", name2] -> build [(name1, 1), (name2, -1)] (parsePair offset)
+    [name1, "is", "between", name2, "and", name3] -> build [(name1, 2), (name2, -1), (name3, -1)] (0, 0)
+    _ -> error "Parse line error"
+  where
+    addName (cols, unused) name =
+        case HashMap.lookup name cols of
+            Just _ -> (cols, unused)
+            Nothing -> (HashMap.insert name unused cols, unused + 1)
+
+    build coeffs (x, y) =
+        let
+            (updated, next') = foldl' addName (columns, next) (map fst coeffs)
+            -- Convert coefficients to their number form
+            coeffs' =
+                HashMap.fromList
+                    [ (updated HashMap.! name, coeff)
+                    | (name, coeff) <- coeffs
+                    ]
+            row = [HashMap.lookupDefault 0 i coeffs' | i <- [0 .. next' - 1]] ++ [x, y]
+         in
+            (row, updated, next')
+
+padRow :: Int -> [Rational] -> [Rational]
+padRow n row = let (coeffs, rhs) = splitAt (length row - 2) row in coeffs ++ replicate (n - length coeffs) 0 ++ rhs
+
+parseInput :: [String] -> (Matrix, Columns, Int)
+parseInput input =
+    let (rows, columns, next) = foldl' f ([], HashMap.empty, 0) input
+        matrix = map (padRow next) (reverse rows)
+     in (matrix, columns, next)
+  where
+    f (rows, columns, next) line =
+        let (row, columns', next') = parseLine line columns next
+         in (row : rows, columns', next')
+
+numberOfVariables :: Matrix -> Int
+numberOfVariables m = length (head m) - 2
+
+swapRows :: Int -> Int -> Matrix -> Matrix
+swapRows a b rows =
+    [ if i == a
+        then rows !! b
+        else
+            if i == b
+                then rows !! a
+                else row
+    | (i, row) <- zip [0 ..] rows
+    ]
+
+findPivot :: Matrix -> Int -> Int -> Int
+findPivot matrix col row
+    | row >= length matrix = -1
+    | matrix !! row !! col /= 0 = row
+    | otherwise = findPivot matrix col (row + 1)
+
+reduceColumn :: Matrix -> Int -> Int -> Int -> Matrix
+reduceColumn matrix col rank pivotRow =
+    [ if i == rank
+        then normalizedPivot
+        else eliminate row
+    | (i, row) <- zip [0 ..] swapped
+    ]
+  where
+    swapped = swapRows rank pivotRow matrix
+
+    pivot = swapped !! rank
+    pivotValue = pivot !! col
+    normalizedPivot = map (/ pivotValue) pivot
+
+    eliminate row
+      | factor == 0 = row
+      | otherwise =
+          zipWith (-) row (map (* factor) normalizedPivot)
+      where
+        factor = row !! col
+
+advance :: ElimState -> ElimState
+advance state@(col, rank, matrix)
+    | col >= numberOfVariables matrix = state
+    | pivotRow < 0 =
+        (col + 1, rank, matrix)
+    | otherwise = (col + 1, rank + 1, reduceColumn matrix col rank pivotRow)
+  where
+    pivotRow = findPivot matrix col rank
+
+getMatrix :: ElimState -> Matrix
+getMatrix (_, _, matrix) = matrix
+
+finished :: ElimState -> Bool
+finished (col, _, matrix) = col >= numberOfVariables matrix
+
+isSolved :: Matrix -> Int -> Bool
+isSolved matrix r = length (filter (/= 0) coeffs) == 1
+  where
+    coeffs = take (length (head matrix) - 2) (matrix !! r)
+
+firstNonZeroCol :: Matrix -> Int -> Int
+firstNonZeroCol matrix r = fromMaybe (-1) $ findIndex (/= 0) (matrix !! r)
+
+getSolution :: Matrix -> Int -> (Rational, Rational)
+getSolution matrix r = (head solution, solution !! 1)
+  where
+    solution = drop (length (head matrix) - 2) (matrix !! r)
+
+main :: IO ()
+main = do
+    ls <- lines <$> readFile "input"
+    let (matrix, columns, _) = parseInput ls
+    let facts = [Elimination (0, 0, matrix)] ++ map Row [0 .. length matrix - 1] ++ [Column col name | (name, col) <- HashMap.toList columns]
+    let db = solve facts
+    print (getSolve "SHOVEL" db)
+    print (getSolve "X" db)
+```

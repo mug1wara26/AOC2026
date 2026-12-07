@@ -2,3 +2,5 @@ blog_stuff
 */*
 !*/*.py
 !*/*.man
+!*/*.fix
+!*/*.cabal
