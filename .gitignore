@@ -4,3 +4,4 @@ blog_stuff
 !*/*.man
 !*/*.fix
 !*/*.cabal
+!*/*.hs

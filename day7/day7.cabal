@@ -71,6 +71,7 @@ executable day7
                     , pqueue
                     , unordered-containers
                     , split
+                    , containers
 
     -- Directories containing source files.
     hs-source-dirs:   app
