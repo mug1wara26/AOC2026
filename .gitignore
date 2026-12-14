@@ -2,6 +2,7 @@ blog_stuff
 */*
 !*/*.py
 !*/*.man
+!*/*.fish
 !*/*.fix
 !*/*.cabal
 !*/*.hs
